@@ -4,7 +4,7 @@
 
 Keywords: IKEA DIRIGERA, IKEA Home smart, Matter over Thread, "Pairing failed", "Unable to add accessory", Thread border router, IPv6 RA, Route Information Option, OMR prefix, iOS.
 
-> **Status: workaround, tested on exactly one setup.** It made pairing work for one person after a year of failures (an IKEA BILRESA button paired end-to-end with `thread_ra.py` running). The root-cause diagnosis is inferred from indirect evidence (see [Limitations](#limitations)). Reports from other setups (working or not) are very welcome — please open an issue.
+> **Status: workaround, tested on exactly one setup.** It made pairing work for one person after a year of failures (two IKEA BILRESA buttons, a dial and an air-quality sensor paired with `thread_ra.py` running, and kept working after it was stopped). The root-cause diagnosis is inferred from indirect evidence (see [Limitations](#limitations)). Reports from other setups (working or not) are very welcome — please open an issue.
 
 ## TL;DR
 
@@ -101,7 +101,7 @@ You should see `router advertisement` with `router lifetime 1800s`, a `prefix in
 ## Limitations
 
 - **One tested setup.** Other modems/APs/phones may behave differently. The claim "the modem doesn't forward RAs to Wi-Fi" is inferred (RAs seen on Ethernet, not on Wi-Fi; the admin UI had no relevant switch), not proven at the packet level on the modem.
-- **Only commissioning was verified.** Whether devices keep working after the script is stopped has not been tested; it is expected (the app talks to the hub, the hub talks to Thread), but unverified.
+- **After pairing the script is not needed** (verified on the tested setup: the devices kept working once the script was stopped), but that is one setup and a short observation, not a long-term test.
 - The auto-discovery relies on the border router publishing `omr=` in its `_meshcop._udp` TXT record (the DIRIGERA does). If yours doesn't, pass `--thread` by hand (the `/64` route to the hub in a wired PC's routing table).
 - While running, the Mac acts as an IPv6 router for all Wi-Fi clients (ULA only, no IPv6 internet). Run it only on your own network and only while pairing. RAs are unauthenticated, like any home-network RA.
 - macOS only. On Linux the same idea works with `radvd` (PIO + RIO + `AdvDefaultLifetime > 0`) plus IPv6 forwarding and an `ip -6 route add`, but that is untested here.

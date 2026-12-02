@@ -93,7 +93,7 @@ If one attempt fails, repeat from step 1 (close the app, reset the device). Fail
 
 1. Add **all** your devices while the script is running.
 2. In the Terminal window press **Ctrl+C**. The script prints `Rolling back …` and restores the Mac.
-3. Press the buttons / check the sensor in the app and confirm they work. (Expected: they do, because afterwards the app talks to the hub and the hub talks to Thread; if you find otherwise, please open an issue.)
+3. Press the buttons / check the sensor in the app and confirm they work. They do: once a device is added, the app talks to the hub and the hub talks to Thread, so the Mac is no longer involved (verified on the tested setup; if you find otherwise, please open an issue).
 
 You only need the script when **adding** devices (or re-adding after a reset).
 
