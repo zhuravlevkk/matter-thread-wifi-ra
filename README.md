@@ -4,7 +4,7 @@
 
 Keywords: IKEA DIRIGERA, IKEA Home smart, Matter over Thread, "Pairing failed", "Unable to add accessory", Thread border router, IPv6 RA, Route Information Option, OMR prefix, iOS.
 
-> **Status: workaround, tested on exactly one setup.** It made pairing work for one person after a year of failures. The root-cause diagnosis is inferred from indirect evidence (see [Limitations](#limitations)). Reports from other setups (working or not) are very welcome — please open an issue.
+> **Status: workaround, tested on exactly one setup.** It made pairing work for one person after a year of failures (an IKEA BILRESA button paired end-to-end with `thread_ra.py` running). The root-cause diagnosis is inferred from indirect evidence (see [Limitations](#limitations)). Reports from other setups (working or not) are very welcome — please open an issue.
 
 ## TL;DR
 
@@ -88,7 +88,10 @@ You should see `router advertisement` with `router lifetime 1800s`, a `prefix in
 
 - A **router lifetime of 0** in the RA (route option only) was ignored by iOS — no address, no route. Lifetime 1800 worked.
 - The Mac must forward packets and have a route to the Thread prefix via the hub's link-local address; otherwise the phone has a route but packets die at the Mac.
+- **The hub's link-local address changes** (observed after a reboot of the hub, and a hub can have several at once). A route set by hand to a stale one makes pairing die mid-way. `thread_ra.py` picks one at start-up, so after rebooting the hub, restart the script.
 - A hub can have **several link-local addresses**, and only some of them answer. If the route to Thread points at a dead one, the Mac replies to the phone with ICMPv6 "destination unreachable" for the device address (visible in `tcpdump`) and pairing times out. The script pings every link-local address the hub advertises and uses one that replies.
+- Battery devices (buttons, dials) poll their parent only every ~10 s, so `ping` to them proves nothing. To see which Matter nodes the hub knows, use `dns-sd -Z _matterc._udp local` (nodes waiting to be commissioned) and `dns-sd -B _matter._tcp local` (commissioned ones).
+- To see what the phone does, mirror it to the Mac over USB: `rvictl -s <UDID>` creates `rvi0`; `sudo tcpdump -i rvi0 -n 'ip6 and not port 5353'` shows its Matter traffic (UDP port 5540) and any ICMPv6 "destination unreachable" from the Mac.
 - Thread end devices are often sleepy; don't use `ping` to them as a health check.
 
 ## Limitations
