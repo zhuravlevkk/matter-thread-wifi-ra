@@ -71,7 +71,11 @@ If point 3 fails too, the hub isn't sending RAs at all — this is a different p
 --prefix / --thread / --hub-ll    override any auto-detected value
 ```
 
-### Manual rollback (if the terminal was killed)
+### If the script is killed hard
+
+Ctrl+C, closing the terminal and `kill` (SIGTERM/SIGHUP) all roll back automatically. A hard kill (`kill -9`) or a crash cannot run any cleanup, so IPv6 forwarding stays on and the route stays until you remove them (below) or reboot the Mac: neither setting survives a reboot, and starting the script again also replaces a stale route. Power loss on the Mac just resets everything.
+
+### Manual rollback
 
 ```bash
 sudo sysctl -w net.inet6.ip6.forwarding=0
@@ -90,7 +94,7 @@ You should see `router advertisement` with `router lifetime 1800s`, a `prefix in
 
 - A **router lifetime of 0** in the RA (route option only) was ignored by iOS — no address, no route. Lifetime 1800 worked.
 - The Mac must forward packets and have a route to the Thread prefix via the hub's link-local address; otherwise the phone has a route but packets die at the Mac.
-- **The hub's link-local address changes** (observed after a reboot of the hub, and a hub can have several at once). A route set by hand to a stale one makes pairing die mid-way. `thread_ra.py` picks one at start-up, so after rebooting the hub, restart the script.
+- **The hub's link-local address changes** (observed after a reboot of the hub, and a hub can have several at once). A route set by hand to a stale one makes pairing die mid-way. `thread_ra.py` picks a live one at start-up and re-checks it every 30 seconds while running, moving the route if the address changes. If you reboot the hub while pairing, give it a minute; if the script says it can't find the hub, restart it.
 - A hub can have **several link-local addresses**, and only some of them answer. If the route to Thread points at a dead one, the Mac replies to the phone with ICMPv6 "destination unreachable" for the device address (visible in `tcpdump`) and pairing times out. The script pings every link-local address the hub advertises and uses one that replies.
 - **What a healthy pairing looks like** on `rvi0` (phone mirrored to the Mac): within about two seconds, ~15 UDP packets in both directions between the phone and the device's `fdb0…` address on port 5540 (sizes like 203/26/534/378/… for the first session, then 98/26/174/96/131/… for the second). Replies from the device are what's missing in a failed attempt: the phone sends the same 98-byte packet again and again and nothing comes back.
 - You may see ICMPv6 "destination unreachable" from the Mac for addresses like `2620:149:…` (Apple's IPv6 internet servers). That is normal: the phone tries IPv6 internet through the Mac, the Mac refuses immediately, and the phone falls back to IPv4.
