@@ -88,6 +88,7 @@ You should see `router advertisement` with `router lifetime 1800s`, a `prefix in
 
 - A **router lifetime of 0** in the RA (route option only) was ignored by iOS — no address, no route. Lifetime 1800 worked.
 - The Mac must forward packets and have a route to the Thread prefix via the hub's link-local address; otherwise the phone has a route but packets die at the Mac.
+- A hub can have **several link-local addresses**, and only some of them answer. If the route to Thread points at a dead one, the Mac replies to the phone with ICMPv6 "destination unreachable" for the device address (visible in `tcpdump`) and pairing times out. The script pings every link-local address the hub advertises and uses one that replies.
 - Thread end devices are often sleepy; don't use `ping` to them as a health check.
 
 ## Limitations

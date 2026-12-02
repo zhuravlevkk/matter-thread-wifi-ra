@@ -200,7 +200,7 @@ def discover(asker: Asker, wait=2.5):
 # ---------------------------------------------------------------- derive parameters
 def derive(hub):
     """Return (lan /64, thread /64, hub link-local) found for this hub; items may be None."""
-    ll = next((a for a in hub["addrs"] if a.is_link_local), None)
+    ll = [a for a in hub["addrs"] if a.is_link_local]  # a hub can have several; see pick_ll()
     thread = None
     omr = hub["txt"].get("omr")
     if omr and len(omr) == 9 and omr[0] == 64:
@@ -226,6 +226,22 @@ def is_wifi(iface):
     out = sh("networksetup", "-listallhardwareports").stdout
     m = re.search(r"Hardware Port: (.*)\nDevice: " + re.escape(iface) + r"\b", out)
     return (m.group(1).strip() == "Wi-Fi") if m else None
+
+
+def pick_ll(cands, iface):
+    """A hub may advertise several link-local addresses and not all of them answer
+    (stale/privacy addresses). Return the first one that replies to a ping."""
+    for a in cands:
+        try:
+            r = subprocess.run(["ping6", "-c", "2", "-n", f"{a}%{iface}"], capture_output=True, timeout=6)
+        except subprocess.TimeoutExpired:
+            continue
+        if r.returncode == 0:
+            return a
+    if cands:
+        print("! none of the hub's link-local addresses answered ping; using the first one anyway")
+        return cands[0]
+    return None
 
 
 def build_ra(mac: bytes, lan: bytes, thread: bytes, lifetime: int) -> bytes:
@@ -276,7 +292,8 @@ def main():
             print(f"  {h['name']}  ({h['host']})")
         sys.exit(1)
     hub = hubs[0]
-    lan, thread, ll = derive(hub)
+    lan, thread, ll_all = derive(hub)
+    ll = pick_ll(ll_all, iface) if not a.hub_ll else None
     if a.prefix:
         lan = ipaddress.IPv6Network(a.prefix, strict=False)
     if a.thread:
