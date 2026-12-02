@@ -2,9 +2,22 @@
 
 **Fix for "Pairing failed" when adding Matter-over-Thread devices (IKEA DIRIGERA and other Thread border routers) from a phone** — when the real cause is that your router's Wi-Fi never delivers the border router's IPv6 Router Advertisements to your phone.
 
-Keywords: IKEA DIRIGERA, IKEA Home smart, Matter over Thread, "Pairing failed", "Unable to add accessory", Thread border router, IPv6 RA, Route Information Option, iOS.
+Keywords: IKEA DIRIGERA, IKEA Home smart, Matter over Thread, "Pairing failed", "Unable to add accessory", Thread border router, IPv6 RA, Route Information Option, OMR prefix, iOS.
 
 > **Status: workaround, tested on exactly one setup.** It made pairing work for one person after a year of failures. The root-cause diagnosis is inferred from indirect evidence (see [Limitations](#limitations)). Reports from other setups (working or not) are very welcome — please open an issue.
+
+## TL;DR
+
+On a Mac connected to the same Wi-Fi as your hub and phone:
+
+```bash
+curl -O https://raw.githubusercontent.com/zhuravlevkk/matter-thread-wifi-ra/main/thread_ra.py
+sudo python3 thread_ra.py
+```
+
+Then toggle Wi-Fi off/on on the phone and pair your devices. Ctrl+C when done — everything is rolled back. No configuration: the script finds the hub, its LAN prefix, its link-local address and the Thread prefix by itself.
+
+(`python3 thread_ra.py --dry-run` only discovers and prints the values, needs no root and changes nothing. If macOS asks whether Python may accept incoming connections, allow it — it needs to receive the hub's mDNS answers.)
 
 ## Tested setup
 
@@ -26,7 +39,7 @@ In the failing setup:
 - On **Wi-Fi** they never arrive: the iPhone shows only `fe80::…` under Settings → Wi-Fi → (i) → IPv6, with an empty "Router" field. mDNS over Wi-Fi still works, so everything *looks* healthy.
 - The phone has no route to Thread → commissioning fails at the last step with "Pairing failed" / "Unable to add accessory".
 
-The workaround: a Mac on the same Wi-Fi temporarily sends the RAs itself (prefix + route to Thread) and forwards IPv6 to the hub. The phone gets an address in the hub's network and a route to Thread via the Mac.
+The workaround: the Mac on the same Wi-Fi temporarily sends the RAs itself (prefix + route to Thread) and forwards IPv6 to the hub. The phone gets an address in the hub's network and a route to Thread via the Mac.
 
 ## Do you have the same problem?
 
@@ -34,41 +47,33 @@ All of these should be true:
 
 1. Pairing fails *after* the "Setting up" step, the device is visible over Bluetooth.
 2. iPhone → Settings → Wi-Fi → (i): IPv6 section has only `fe80::…` and no router.
-3. On the Mac, Wi-Fi has no IPv6 default/ULA route: `netstat -rn -f inet6 | grep en0` shows only link-local stuff.
-4. A computer on **Ethernet** in the same network *does* have a `fd…` address and a `fd…/64` route to the hub (Windows: `Get-NetRoute -AddressFamily IPv6`; Linux: `ip -6 route`).
+3. A computer on **Ethernet** in the same network *does* have a `fd…` address and a `fd…/64` route to the hub (Windows: `Get-NetRoute -AddressFamily IPv6`; Linux: `ip -6 route`).
 
-If point 4 fails too, the hub isn't sending RAs at all — this is a different problem and this repo won't help.
+If point 3 fails too, the hub isn't sending RAs at all — this is a different problem and this repo won't help.
 
-## Find your parameters
+## How it works
 
-| Variable | How to find it |
-|---|---|
-| `LAN_PREFIX` | The ULA `/64` of your LAN: take the `fd…` address of the wired PC (or the hub), keep the first four groups, add `::/64`. |
-| `THREAD_PREFIX` | The `fd…/64` route towards the hub in the wired PC's IPv6 routing table. |
-| `HUB_LL` | The hub's `fe80::…` address: `dns-sd -Z _meshcop._udp local` shows the hub's host name (`xxxx.local`), then `dns-sd -G v6 xxxx.local`. `dns-sd` never exits on its own — Ctrl+C once the lines appear. |
-| `IFACE` | `networksetup -listallhardwareports`, usually `en0`. |
+1. **Discovery (mDNS, no dns-sd needed).** The script asks for `_meshcop._udp` services. The border router's answer contains everything needed:
+   - the host's AAAA records → hub link-local address (`fe80::…`) and LAN ULA prefix;
+   - the `omr=` TXT field → the Thread off-mesh-routable `/64` (1 byte prefix length + prefix).
+2. **Setup.** `net.inet6.ip6.forwarding=1`, and a route `Thread /64 via hub link-local%iface`.
+3. **RAs.** Every 5 s on the Wi-Fi interface: router lifetime 1800 s, Prefix Information (LAN `/64`, on-link + autonomous) and Route Information (Thread `/64`).
+4. **Rollback** on Ctrl+C/SIGTERM: forwarding restored to its previous value, route removed.
 
-## Usage (macOS)
+### Options
 
-```bash
-git clone https://github.com/<you>/matter-thread-wifi-ra && cd matter-thread-wifi-ra
-cp config.example.env config.env      # fill in your values
-sudo ./start.sh
 ```
-
-`start.sh` enables IPv6 forwarding, adds a route to the Thread prefix via the hub, keeps the Mac awake (`caffeinate`), runs `ra.py`, and **rolls everything back on Ctrl+C**.
-
-Then:
-
-1. On the phone: toggle Wi-Fi off/on, open Settings → Wi-Fi → (i). IPv6 should now show a `fd…` address and the Mac as "Router".
-2. Add your devices in the app, one at a time, close to the hub.
-3. Done? Ctrl+C in the terminal.
+--dry-run        discover and print only
+--iface en0      Wi-Fi interface (default: the default-route interface)
+--hub TEXT       choose a border router when several are found
+--prefix / --thread / --hub-ll    override any auto-detected value
+```
 
 ### Manual rollback (if the terminal was killed)
 
 ```bash
 sudo sysctl -w net.inet6.ip6.forwarding=0
-sudo route delete -inet6 <THREAD_PREFIX network> -prefixlen 64
+sudo route delete -inet6 <thread prefix, e.g. fdb0:973a:1c51:1::> -prefixlen 64
 ```
 
 ### Verifying the RAs are on the air
@@ -77,33 +82,28 @@ sudo route delete -inet6 <THREAD_PREFIX network> -prefixlen 64
 sudo tcpdump -i en0 -vv 'icmp6 and ip6[40] == 134'
 ```
 
-You should see `router advertisement` with `router lifetime 1800s`, the `prefix info` option (on-link, auto) and a `route info` option.
+You should see `router advertisement` with `router lifetime 1800s`, a `prefix info` option (on-link, auto) and a `route info` option.
 
 ## Notes from debugging
 
-- A **router lifetime of 0** in the RA (i.e. "I'm not a default router", route option only) was ignored by iOS — no address, no route. Lifetime 1800 worked.
-- The Mac must forward packets (`net.inet6.ip6.forwarding=1`) and have a route to the Thread prefix via the hub's link-local address; otherwise the phone has a route but packets die at the Mac.
+- A **router lifetime of 0** in the RA (route option only) was ignored by iOS — no address, no route. Lifetime 1800 worked.
+- The Mac must forward packets and have a route to the Thread prefix via the hub's link-local address; otherwise the phone has a route but packets die at the Mac.
 - Thread end devices are often sleepy; don't use `ping` to them as a health check.
 
 ## Limitations
 
 - **One tested setup.** Other modems/APs/phones may behave differently. The claim "the modem doesn't forward RAs to Wi-Fi" is inferred (RAs seen on Ethernet, not on Wi-Fi; the admin UI had no relevant switch), not proven at the packet level on the modem.
 - **Only commissioning was verified.** Whether devices keep working after the script is stopped has not been tested; it is expected (the app talks to the hub, the hub talks to Thread), but unverified.
+- The auto-discovery relies on the border router publishing `omr=` in its `_meshcop._udp` TXT record (the DIRIGERA does). If yours doesn't, pass `--thread` by hand (the `/64` route to the hub in a wired PC's routing table).
 - While running, the Mac acts as an IPv6 router for all Wi-Fi clients (ULA only, no IPv6 internet). Run it only on your own network and only while pairing. RAs are unauthenticated, like any home-network RA.
-- macOS only. On Linux the same idea works with `radvd` (PIO + RIO + `AdvDefaultLifetime > 0`) and `sysctl net.ipv6.conf.all.forwarding=1` plus `ip -6 route add`, but that is untested here.
-- Don't reset the hub's Thread network unnecessarily — devices would have to be re-added (and you'd need this again).
+- macOS only. On Linux the same idea works with `radvd` (PIO + RIO + `AdvDefaultLifetime > 0`) plus IPv6 forwarding and an `ip -6 route add`, but that is untested here.
+- Don't reset the hub's Thread network unnecessarily — devices would have to be re-added.
 
 ## Permanent fixes
 
 - Put your own access point (bridge mode) in place of the modem's Wi-Fi, ideally one that passes multicast/RAs properly.
-- Pair from a phone connected via a USB-C Ethernet adapter (iPhone 15+).
+- Pair from a phone connected via a USB-C Ethernet adapter.
 - Ask your ISP for a bridge-mode modem.
-
-## Files
-
-- `start.sh` — setup, run and rollback.
-- `ra.py` — RA sender (Python 3 standard library only).
-- `config.example.env` — example parameters.
 
 ## License
 
