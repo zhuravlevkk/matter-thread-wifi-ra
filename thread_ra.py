@@ -228,17 +228,21 @@ def is_wifi(iface):
     return (m.group(1).strip() == "Wi-Fi") if m else None
 
 
-def pick_ll(cands, iface):
+def ll_alive(addr, iface):
+    try:
+        r = subprocess.run(["ping6", "-c", "2", "-n", f"{addr}%{iface}"], capture_output=True, timeout=6)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0
+
+
+def pick_ll(cands, iface, fallback=True):
     """A hub may advertise several link-local addresses and not all of them answer
     (stale/privacy addresses). Return the first one that replies to a ping."""
     for a in cands:
-        try:
-            r = subprocess.run(["ping6", "-c", "2", "-n", f"{a}%{iface}"], capture_output=True, timeout=6)
-        except subprocess.TimeoutExpired:
-            continue
-        if r.returncode == 0:
+        if ll_alive(a, iface):
             return a
-    if cands:
+    if cands and fallback:
         print("! none of the hub's link-local addresses answered ping; using the first one anyway")
         return cands[0]
     return None
@@ -336,11 +340,28 @@ def main():
         s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)  # RAs need hop limit 255
         idx = socket.if_nametoindex(iface)
         s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_IF, idx)
-        print(f"\nSending RA every {a.interval}s on {iface}. On the phone toggle Wi-Fi off/on, then pair "
-              f"your devices. Ctrl+C when done.")
+        print(f"\nSending RA every {a.interval}s on {iface}.")
+        print("On the phone: turn Wi-Fi off and on, then Settings > Wi-Fi > (i) > IPv6 should show a")
+        print(f"{str(lan.network_address)[:-2]}... address and this Mac as the router. Then add your devices.")
+        print("Press Ctrl+C when you are done (everything is rolled back).")
+        next_check = time.time() + 30
         while True:
             s.sendto(ra, ("ff02::1", 0, 0, idx))
             time.sleep(a.interval)
+            if time.time() >= next_check:  # the hub's link-local address can change; keep the route valid
+                next_check = time.time() + 30
+                if not ll_alive(ll, iface):
+                    print(f"! {ll} stopped answering, looking for the hub again ...")
+                    found = [h for h in discover(Asker(iface, ip4)) if h["host"].lower() == hub["host"].lower()]
+                    new = pick_ll(derive(found[0])[2], iface, fallback=False) if found else None
+                    if new and new != ll:
+                        sh("route", "delete", "-inet6", tnet, "-prefixlen", "64")
+                        r = sh("route", "add", "-inet6", tnet, "-prefixlen", "64", f"{new}%{iface}")
+                        if r.returncode == 0:
+                            ll = new
+                            print(f"Route moved to {ll}")
+                    elif new is None:
+                        print("! hub not found yet, will retry")
     except KeyboardInterrupt:
         pass
     finally:

@@ -17,6 +17,8 @@ sudo python3 thread_ra.py
 
 Then toggle Wi-Fi off/on on the phone and pair your devices. Ctrl+C when done — everything is rolled back. No configuration: the script finds the hub, its LAN prefix, its link-local address and the Thread prefix by itself.
 
+**New to this? Read the [step-by-step guide](docs/GUIDE.md)**: it explains how to check that this is your problem, what you should see at each step on the Mac and the iPhone, and has a troubleshooting table.
+
 (`python3 thread_ra.py --dry-run` only discovers and prints the values, needs no root and changes nothing. If macOS asks whether Python may accept incoming connections, allow it — it needs to receive the hub's mDNS answers.)
 
 ## Tested setup
@@ -90,6 +92,8 @@ You should see `router advertisement` with `router lifetime 1800s`, a `prefix in
 - The Mac must forward packets and have a route to the Thread prefix via the hub's link-local address; otherwise the phone has a route but packets die at the Mac.
 - **The hub's link-local address changes** (observed after a reboot of the hub, and a hub can have several at once). A route set by hand to a stale one makes pairing die mid-way. `thread_ra.py` picks one at start-up, so after rebooting the hub, restart the script.
 - A hub can have **several link-local addresses**, and only some of them answer. If the route to Thread points at a dead one, the Mac replies to the phone with ICMPv6 "destination unreachable" for the device address (visible in `tcpdump`) and pairing times out. The script pings every link-local address the hub advertises and uses one that replies.
+- **What a healthy pairing looks like** on `rvi0` (phone mirrored to the Mac): within about two seconds, ~15 UDP packets in both directions between the phone and the device's `fdb0…` address on port 5540 (sizes like 203/26/534/378/… for the first session, then 98/26/174/96/131/… for the second). Replies from the device are what's missing in a failed attempt: the phone sends the same 98-byte packet again and again and nothing comes back.
+- You may see ICMPv6 "destination unreachable" from the Mac for addresses like `2620:149:…` (Apple's IPv6 internet servers). That is normal: the phone tries IPv6 internet through the Mac, the Mac refuses immediately, and the phone falls back to IPv4.
 - Battery devices (buttons, dials) poll their parent only every ~10 s, so `ping` to them proves nothing. To see which Matter nodes the hub knows, use `dns-sd -Z _matterc._udp local` (nodes waiting to be commissioned) and `dns-sd -B _matter._tcp local` (commissioned ones).
 - To see what the phone does, mirror it to the Mac over USB: `rvictl -s <UDID>` creates `rvi0`; `sudo tcpdump -i rvi0 -n 'ip6 and not port 5353'` shows its Matter traffic (UDP port 5540) and any ICMPv6 "destination unreachable" from the Mac.
 - Thread end devices are often sleepy; don't use `ping` to them as a health check.
