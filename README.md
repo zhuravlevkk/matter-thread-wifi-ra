@@ -60,7 +60,7 @@ If point 3 fails too, the hub isn't sending RAs at all — this is a different p
    - the `omr=` TXT field → the Thread off-mesh-routable `/64` (1 byte prefix length + prefix).
 2. **Setup.** `net.inet6.ip6.forwarding=1`, and a route `Thread /64 via hub link-local%iface`.
 3. **RAs.** Every 5 s on the Wi-Fi interface: router lifetime 1800 s, Prefix Information (LAN `/64`, on-link + autonomous) and Route Information (Thread `/64`).
-4. **Rollback** on Ctrl+C/SIGTERM: forwarding restored to its previous value, route removed.
+4. **Rollback** on Ctrl+C/SIGTERM: the script first sends a final RA that withdraws what it announced (router lifetime 0, and a Route Information option with lifetime 0 for the Thread `/64`), so the phone stops treating the Mac as a router and drops the Thread route right away instead of after up to 1800 s. Then forwarding is restored to its previous value and the route is removed. The LAN ULA prefix is not withdrawn (it is the hub's own network); the address the phone made from it simply ages out. A hard kill (`kill -9`) can't send this final RA, so in that case clients forget the Mac within the 1800 s lifetime.
 
 ### Options
 

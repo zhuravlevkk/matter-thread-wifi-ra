@@ -258,6 +258,16 @@ def build_ra(mac: bytes, lan: bytes, thread: bytes, lifetime: int) -> bytes:
     return header + sll + pio + rio
 
 
+def build_ra_withdraw(mac: bytes, thread: bytes) -> bytes:
+    """Final RA sent on exit: router lifetime 0 (this Mac is no longer a default router) and a
+    Route Information option with lifetime 0 (drop the route to the Thread /64). The LAN prefix is
+    deliberately left out: it belongs to the hub's network, we only ever echoed it."""
+    header = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 0, 0, 0)
+    sll = struct.pack("!BB", 1, 1) + mac
+    rio = struct.pack("!BBBBI", 24, 2, 64, 0x00, 0) + thread
+    return header + sll + rio
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="only discover and print, change nothing")
@@ -321,12 +331,15 @@ def main():
     m = re.search(r"ether ([0-9a-f:]{17})", sh("ifconfig", iface).stdout)
     if not m:
         sys.exit(f"Could not read the MAC address of {iface}")
-    ra = build_ra(bytes.fromhex(m.group(1).replace(":", "")), lan.network_address.packed[:8],
-                  thread.network_address.packed[:8], a.lifetime)
+    mac = bytes.fromhex(m.group(1).replace(":", ""))
+    ra = build_ra(mac, lan.network_address.packed[:8], thread.network_address.packed[:8], a.lifetime)
+    ra_bye = build_ra_withdraw(mac, thread.network_address.packed[:8])
 
     tnet = str(thread.network_address)
     old_fwd = sh("sysctl", "-n", "net.inet6.ip6.forwarding").stdout.strip() or "0"
     caff = None
+    s = None
+    idx = None
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     try:
@@ -365,7 +378,15 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        print(f"\nRolling back: ip6.forwarding -> {old_fwd}, removing route")
+        if s is not None and idx is not None:
+            print("\nTelling Wi-Fi clients to forget this Mac as a router (final RA with lifetime 0) ...")
+            for _ in range(3):
+                try:
+                    s.sendto(ra_bye, ("ff02::1", 0, 0, idx))
+                except OSError:
+                    break
+                time.sleep(0.3)
+        print(f"Rolling back: ip6.forwarding -> {old_fwd}, removing route")
         sh("sysctl", "-w", f"net.inet6.ip6.forwarding={old_fwd}")
         sh("route", "delete", "-inet6", tnet, "-prefixlen", "64")
         if caff:
